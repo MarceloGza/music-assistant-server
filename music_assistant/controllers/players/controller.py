@@ -3667,6 +3667,34 @@ class PlayerController(AnnouncementsMixin, AudioSourceMixin, ProtocolLinkingMixi
             if parent_protocol_player:
                 parent_protocol_domain = parent_protocol_player.provider.domain
 
+        # A stop can clear the selected protocol before group removal completes.
+        # Recover only a unique linked protocol that still owns every removed member;
+        # aggregated state features do not give a Universal Player native grouping.
+        if (
+            not parent_player.active_output_protocol
+            and PlayerFeature.SET_MEMBERS not in parent_player.supported_features
+            and player_ids_to_remove
+            and not player_ids_to_add
+        ):
+            retained_protocols: list[Player] = []
+            for linked in parent_player.linked_output_protocols:
+                protocol = self.get_player(linked.output_protocol_id)
+                if (
+                    not protocol
+                    or protocol.synced_to
+                    or PlayerFeature.SET_MEMBERS not in protocol.state.supported_features
+                ):
+                    continue
+                domain = protocol.provider.domain
+                removed, native = self._translate_members_to_remove_for_protocols(
+                    parent_player, player_ids_to_remove, protocol, domain
+                )
+                if len(removed) == len(player_ids_to_remove) and not native:
+                    retained_protocols.append(protocol)
+            if len(retained_protocols) == 1:
+                parent_protocol_player = retained_protocols[0]
+                parent_protocol_domain = parent_protocol_player.provider.domain
+
         self.logger.debug(
             "set_members on %s: active_protocol=%s, adding=%s, removing=%s",
             parent_player.state.name,
