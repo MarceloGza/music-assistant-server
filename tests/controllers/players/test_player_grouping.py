@@ -1048,6 +1048,27 @@ def _make_ad_hoc_group(
     _refresh(*controller._players.values())
 
 
+@pytest.mark.parametrize("available", [True, False])
+async def test_remove_existing_linked_member_even_if_offline(
+    controller: PlayerController, mock_mass: MagicMock, available: bool
+) -> None:
+    """The linked protocol holding membership must receive the removal."""
+    _make_ad_hoc_group(controller, mock_mass, airplay_available=available)
+    leader = controller._players["leader"]
+    linked = leader.get_output_protocol_by_domain("airplay")
+    assert linked is not None
+    protocol = cast("MockProtocol", controller.get_protocol(linked.output_protocol_id))
+    assert protocol is not None
+    protocol._attr_supported_features.add(PlayerFeature.SET_MEMBERS)
+    protocol._attr_group_members = ["leader_airplay", "b_airplay"]
+    protocol.set_members = AsyncMock()  # type: ignore[method-assign]
+    _refresh(*controller._players.values())
+    await controller._handle_set_members(leader, player_ids_to_remove=["b"])
+    protocol.set_members.assert_awaited_once_with(
+        player_ids_to_add=None, player_ids_to_remove=["b_airplay"]
+    )
+
+
 def _queue_stub(queue_id: str, state: PlaybackState = PlaybackState.PLAYING) -> MagicMock:
     """
     Build a queue stub carrying the id and state the set_members path reads.
